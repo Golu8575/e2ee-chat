@@ -1,0 +1,53 @@
+import socketio
+from crypto_utils import generate_keys, encrypt_message, decrypt_message
+import threading
+
+# Generate key pair
+private_key, public_key = generate_keys()
+
+sio = socketio.Client()
+
+
+@sio.on("connect")
+def connect():
+    global username
+    username = input("Enter your username: ")
+    sio.emit("register", {"username": username, "public_key": public_key})
+    print("[*] Connected to server!")
+
+@sio.on("user_list")
+def user_list(data):
+    global users_pub
+    users_pub = data   # this is already a list from the server
+    print(f"[Users Online]: {users_pub}")
+
+
+@sio.on("message")
+def message(data):
+    sender = data["sender"]
+    ciphertext = data["ciphertext"]
+
+    try:
+        plaintext = decrypt_message(ciphertext, private_key)
+        print(f"\n{sender}: {plaintext}")
+    except Exception as e:
+        print(f"[!] Failed to decrypt message from {sender}: {e}")
+
+def send_loop():
+    while True:
+        recipient = input("Send to: ")
+        if recipient not in users_pub:
+            print("Recipient not found.")
+            continue
+        msg = input("Message: ")
+        ciphertext = encrypt_message(msg, users_pub[recipient])
+        sio.emit("send_message", {
+            "recipient": recipient,
+            "ciphertext": ciphertext
+        })
+
+if __name__ == "__main__":
+    sio.connect("http://127.0.0.1:5001")
+    # Run sender loop in another thread
+    threading.Thread(target=send_loop, daemon=True).start()
+    sio.wait()
